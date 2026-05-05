@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Neon Hypnotic Spiral</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            overflow: hidden;
+            background: #000;
+            font-family: 'Courier New', monospace;
+            color: #0ff;
+            text-shadow: 0 0 5px #0ff;
+            cursor: crosshair;
+        }
+        canvas { display: block; }
+        .controls {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0,0,0,0.7);
+            padding: 12px;
+            border-radius: 8px;
+            border: 1px solid rgba(0,255,255,0.3);
+            backdrop-filter: blur(4px);
+            z-index: 100;
+            user-select: none;
+            width: 200px;
+            font-size: 12px;
+        }
+        h2 { margin-bottom: 8px; color: #f0f; text-shadow: 0 0 8px #f0f; font-size: 14px; }
+        .control-group { margin-bottom: 8px; }
+        label { display: block; font-size: 10px; color: #0ff; margin-bottom: 3px; }
+        .value-display { float: right; color: #fff; font-weight: bold; }
+        input[type="range"] { width: 100%; accent-color: #f0f; }
+        .buttons { display: flex; gap: 6px; margin-top: 8px; }
+        button {
+            flex:1; padding:6px; background:transparent; border:1px solid #0ff; color:#0ff;
+            border-radius:4px; cursor:pointer; font-family:inherit; font-size:10px;
+        }
+        button:hover { background:rgba(0,255,255,0.1); }
+        .stats {
+            position: absolute; top: 20px; right: 20px; color: #ff0;
+            text-shadow: 0 0 8px #ff0; font-size: 12px; background: rgba(0,0,0,0.7);
+            padding: 8px; border-radius: 6px; border:1px solid rgba(255,255,0,0.3);
+        }
+        .instructions {
+            position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+            color: #888; font-size: 11px; text-align: center; max-width: 500px; pointer-events: none;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="canvas"></canvas>
+
+    <div class="controls">
+        <h2>◎ HYPNOTIC SPIRAL</h2>
+
+        <div class="control-group">
+            <label>Arms <span class="value-display" id="armsVal">8</span></label>
+            <input type="range" id="arms" min="2" max="32" value="8">
+        </div>
+
+        <div class="control-group">
+            <label>Twist <span class="value-display" id="twistVal">5</span></label>
+            <input type="range" id="twist" min="0" max="20" value="5">
+        </div>
+
+        <div class="control-group">
+            <label>Tightness <span class="value-display" id="tightnessVal">0.02</span></label>
+            <input type="range" id="tightness" min="0.005" max="0.1" step="0.005" value="0.02">
+        </div>
+
+        <div class="control-group">
+            <label>Line Width <span class="value-display" id="lineWVal">3</span></label>
+            <input type="range" id="lineWidth" min="1" max="6" value="3">
+        </div>
+
+        <div class="control-group">
+            <label>Color Speed <span class="value-display" id="colorSpdVal">0.4</span></label>
+            <input type="range" id="colorSpeed" min="0" max="2" step="0.1" value="0.4">
+        </div>
+
+        <div class="control-group">
+            <label>Rotation Speed <span class="value-display" id="rotSpdVal">0.2</span></label>
+            <input type="range" id="rotSpeed" min="-1" max="1" step="0.05" value="0.2">
+        </div>
+
+        <div class="buttons">
+            <button id="pauseBtn">Pause</button>
+            <button id="clearRipplesBtn">Clear Ripples</button>
+        </div>
+    </div>
+
+    <div class="stats">
+        <div>FPS: <span id="fps">60</span></div>
+        <div>Ripples: <span id="rippleCount">0</span></div>
+    </div>
+
+    <div class="instructions">
+        Click/drag to create distortion ripples. Watch the spiral twist and undulate with neon glow.
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+
+        // Sliders
+        const armsSlider = document.getElementById('arms');
+        const twistSlider = document.getElementById('twist');
+        const tightnessSlider = document.getElementById('tightness');
+        const lineWSlider = document.getElementById('lineWidth');
+        const colorSpdSlider = document.getElementById('colorSpeed');
+        const rotSpdSlider = document.getElementById('rotSpeed');
+
+        const pauseBtn = document.getElementById('pauseBtn');
+        const clearRipplesBtn = document.getElementById('clearRipplesBtn');
+        const fpsEl = document.getElementById('fps');
+        const rippleCountEl = document.getElementById('rippleCount');
+
+        function updateDisplays() {
+            document.getElementById('armsVal').textContent = armsSlider.value;
+            document.getElementById('twistVal').textContent = twistSlider.value;
+            document.getElementById('tightnessVal').textContent = tightnessSlider.value;
+            document.getElementById('lineWVal').textContent = lineWSlider.value;
+            document.getElementById('colorSpdVal').textContent = colorSpdSlider.value;
+            document.getElementById('rotSpdVal').textContent = rotSpdSlider.value;
+        }
+        [armsSlider, twistSlider, tightnessSlider, lineWSlider, colorSpdSlider, rotSpdSlider].forEach(e => e.addEventListener('input', updateDisplays));
+
+        // State
+        let width, height, halfW, halfH;
+        let running = true;
+        let lastTime = 0;
+        let frameCount = 0;
+        let lastFpsTime = 0;
+        let hueCycle = 0;
+        let rotation = 0;
+
+        // Ripple system
+        let ripples = []; // {x, y, radius, maxRadius, lineWidth}
+        const MAX_RIPPLES = 200;
+
+        function addRipple(x, y) {
+            ripples.push({
+                x, y,
+                radius: 0,
+                maxRadius: 300,
+                width: 5
+            });
+            if (ripples.length > MAX_RIPPLES) ripples.shift();
+        }
+
+        // Resize
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            halfW = width / 2;
+            halfH = height / 2;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Input
+        let isMouseDown = false;
+        canvas.addEventListener('mousedown', () => isMouseDown = true);
+        window.addEventListener('mouseup', () => isMouseDown = false);
+        canvas.addEventListener('mousemove', e => {
+            if (isMouseDown) {
+                addRipple(e.clientX, e.clientY);
+            }
+        });
+        canvas.addEventListener('click', e => {
+            addRipple(e.clientX, e.clientY);
+        });
+
+        // Buttons
+        pauseBtn.addEventListener('click', () => {
+            running = !running;
+            pauseBtn.textContent = running ? 'Pause' : 'Resume';
+        });
+        clearRipplesBtn.addEventListener('click', () => { ripples = []; });
+
+        function drawHypnoticSpiral() {
+            const arms = parseInt(armsSlider.value);
+            const twist = parseInt(twistSlider.value);
+            const tightness = parseFloat(tightnessSlider.value);
+            const lineW = parseFloat(lineWSlider.value);
+            const baseHue = hueCycle % 360;
+
+            const maxRadius = Math.max(width, height) * 0.8;
+            const pointsPerArm = 400;
+            const angleStep = (Math.PI * 2) / (arms * pointsPerArm);
+
+            ctx.lineWidth = lineW;
+            ctx.lineCap = 'round';
+            ctx.shadowBlur = lineW * 2;
+
+            // Draw each arm as a spiral
+            for (let a = 0; a < arms; a++) {
+                const armOffset = (Math.PI * 2 / arms) * a;
+                const hue = (baseHue + (a / arms) * 180) % 360;
+
+                ctx.strokeStyle = `hsla(${hue}, 100%, 60%, 0.8)`;
+                ctx.shadowColor = `hsla(${hue}, 100%, 50%, 0.8)`;
+
+                ctx.beginPath();
+                for (let i = 0; i <= pointsPerArm; i++) {
+                    const t = i / pointsPerArm; // 0..1
+                    const radius = t * maxRadius;
+                    const angle = armOffset + rotation + t * twist * Math.PI;
+
+                    // Add ripple distortion if mouse near this angle/radius?
+                    let dx = 0, dy = 0;
+                    for (const r of ripples) {
+                        const rx = r.x - halfW;
+                        const ry = r.y - halfH;
+                        const dist = Math.sqrt((rx - dx)**2 + (ry - dy)**2); // simplified
+                        if (dist < r.radius + 50 && dist > r.radius - 50) {
+                            const influence = Math.max(0, 1 - Math.abs(dist - r.radius) / 50);
+                            const wave = Math.sin(dist * 0.1 + r.radius * 0.1) * 30 * influence;
+                            dx += (rx / (dist || 1)) * wave;
+                            dy += (ry / (dist || 1)) * wave;
+                        }
+                    }
+
+                    const px = halfW + Math.cos(angle) * radius + dx;
+                    const py = halfH + Math.sin(angle) * radius + dy;
+
+                    if (i === 0) ctx.moveTo(px, py);
+                    else ctx.lineTo(px, py);
+                }
+                ctx.stroke();
+            }
+
+            // Draw ripples themselves as faint rings
+            ctx.shadowBlur = 0;
+            for (const r of ripples) {
+                ctx.strokeStyle = `hsla(${(hueCycle + r.radius)%360}, 100%, 50%, 0.3)`;
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.arc(r.x, r.y, r.radius, 0, Math.PI * 2);
+                ctx.stroke();
+                r.radius += 3; // expand
+                r.width = Math.max(1, r.width * 0.98);
+            }
+            // Filter dead ripples
+            for (let i = ripples.length - 1; i >= 0; i--) {
+                if (ripples[i].radius > ripples[i].maxRadius) {
+                    ripples.splice(i, 1);
+                }
+            }
+        }
+
+        function animate(timestamp) {
+            const delta = timestamp - lastTime || 16;
+            lastTime = timestamp;
+
+            frameCount++;
+            if (timestamp - lastFpsTime >= 1000) {
+                fpsEl.textContent = frameCount;
+                rippleCountEl.textContent = ripples.length;
+                frameCount = 0;
+                lastFpsTime = timestamp;
+            }
+
+            if (running) {
+                hueCycle = (hueCycle + parseFloat(colorSpdSlider.value) * delta * 0.01) % 360;
+                rotation = (rotation + parseFloat(rotSpdSlider.value) * delta * 0.001) % (Math.PI * 2);
+
+                ctx.fillStyle = '#000';
+                ctx.fillRect(0, 0, width, height);
+
+                drawHypnoticSpiral();
+            }
+
+            requestAnimationFrame(animate);
+        }
+
+        updateDisplays();
+        animate(0);
+    </script>
+</body>
+</html>
